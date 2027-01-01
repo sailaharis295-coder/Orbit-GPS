@@ -1,0 +1,19 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+android {
+    namespace 'studio.astra.orbit'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'studio.astra.orbit'
+        minSdk 26
+        targetSdk 35
+        versionCode 6
+        versionName '1.5'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

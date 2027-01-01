@@ -1,0 +1,67 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' file:; style-src 'self' 'unsafe-inline' file:; img-src data: https://server.arcgisonline.com https://services.arcgisonline.com; connect-src &#39;none&#39;">
+<link rel="stylesheet" href="leaflet.css">
+<style>
+*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;flex-direction:column;background:#112d40;color:white;font:14px sans-serif}header,nav,footer,section{display:flex;align-items:center;gap:7px;padding:8px 12px}header{justify-content:space-between}b{font-size:17px}button,select,input{color:inherit;background:#28475b;border:0;border-radius:9px;font:inherit;padding:10px;min-height:39px}button:disabled{opacity:.48}button:active{opacity:.65}nav{padding-top:0;overflow:auto;flex:none}nav button{white-space:nowrap}main{flex:1;position:relative;min-height:120px}#map{height:100%;background:#345060}.leaflet-control-attribution{font-size:9px;max-width:75vw}.leaflet-control-zoom a{width:38px!important;height:38px!important;line-height:38px!important}
+section{flex-wrap:wrap;padding-bottom:0}input{width:85px;font-size:16px}#note{width:100%;font-size:12px;color:#b1d8df;line-height:1.4}#pos{font:14px monospace;color:#7df4cf;flex:1}footer button{flex:1}#use{background:#79f3cf;font-weight:bold;color:#073437;flex:2}#warning{position:absolute;z-index:500;top:8px;left:10px;right:60px;background:#102939ed;border-radius:8px;padding:9px;font-size:12px}#warning:empty{display:none}#ask{font-size:12px}
+@media(max-height:500px){nav{display:none}header,section,footer{padding:4px 8px}#note{display:none}button,select,input{min-height:32px;padding:6px}}
+</style>
+<header><button id="back">取消</button><b>卫星地图</b><select id="mode"><option>单点定位</option><option>多点路线</option></select></header>
+<nav><button id="home">全国视图</button></nav>
+<main><div id="map"></div><div id="warning">正在加载卫星影像…</div></main>
+<section><span id="pos">轻点地图选位置</span><span id="count">WGS84</span></section>
+<section><label>海拔 <input id="height" type="number" step="any" value="0"> 米</label><button id="ask" disabled>重置为 0 米</button>
+<div id="note">手动海拔 · 默认 0 米，可修改最后一个点</div></section>
+<footer><button id="undo" disabled>撤销</button><button id="clear" disabled>清空</button><button id="use" disabled>使用选点</button></footer>
+<script src="leaflet.js"></script><script>
+const $=id=>document.getElementById(id);
+const map=L.map('map',{zoomControl:false,minZoom:2,maxZoom:20,doubleClickZoom:false,preferCanvas:true}).fitBounds([[18,73],[54,135]]);
+map.attributionControl.setPrefix(false);
+L.control.zoom({position:'topright'}).addTo(map);
+L.control.scale({imperial:false}).addTo(map);
+let secondary=false;
+function tiles(host){
+ const layer=L.tileLayer('https://'+host+'.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:18,noWrap:true,attribution:'Esri, Vantor, Earthstar Geographics, GIS User Community'});
+ let errors=0;
+ layer.on('loading',()=>errors=0).on('tileerror',()=>errors++).on('load',()=>{
+ if(errors&&!secondary){secondary=true;map.removeLayer(layer);tiles('services');return}
+ $('warning').textContent=errors?'部分影像未加载，请检查网络或缩小地图。':'';
+ }).addTo(map)
+}
+tiles('server');
+const path=L.polyline([],{color:'#75ffde',weight:4}).addTo(map),dots=L.layerGroup().addTo(map);
+let pts=[];
+$('home').onclick=()=>map.fitBounds([[18,73],[54,135]]);
+function profile(){
+ const heights=pts.map(p=>p.h);
+ $('note').textContent=pts.length>1
+   ?'海拔 '+Math.min(...heights)+' ～ '+Math.max(...heights)+' 米 · 各点间线性插值'
+   :'手动海拔 · 默认 0 米，可修改最后一个点';
+}
+const last=()=>pts[pts.length-1],multi=()=>$('mode').selectedIndex===1;
+function valid(){return $('height').value.trim()!==''&&Math.abs(Number($('height').value))<=100000}
+function paint(){
+ const p=last();dots.clearLayers();path.setLatLngs(pts.map(q=>q.ll));
+ pts.forEach(q=>L.circleMarker(q.ll,{radius:q===p?8:5,fillColor:q===p?'#ffb749':'#13c8ae',color:'white',weight:2,fillOpacity:1,interactive:false}).addTo(dots));
+ $('pos').textContent=p?p.ll.lat.toFixed(6)+', '+p.ll.lng.toFixed(6):multi()?'依次点选路线各点':'轻点地图选位置';
+ $('count').textContent=p?pts.length+' 点 · '+Math.round(pts.reduce((d,q,i)=>i?d+q.ll.distanceTo(pts[i-1].ll):0,0))+' m':'WGS84';
+ $('height').value=p?p.h:0;profile();
+ for(let id of ['ask','clear','undo','use'])$(id).disabled=!p;
+ $('use').textContent=multi()?'使用路线':'使用选点';
+}
+map.on('click',e=>{
+ if(Math.abs(e.latlng.lng)>180||!valid()){$('warning').textContent='请检查海拔或移回地图有效经度范围';return}
+ if(!multi())pts=[];if(pts.length>=3000)return;
+ if(last()&&last().ll.distanceTo(e.latlng)<.2)return;
+ pts.push({ll:e.latlng,h:Number($('height').value)});paint()
+});
+$('height').oninput=()=>{if(last()&&valid()){last().h=Number($('height').value);profile();}$('use').disabled=!last()||!valid();$('ask').disabled=!last();};
+$('mode').onchange=()=>{if(!multi()&&pts.length>1){if(!confirm('只保留最后一个点？')){$('mode').selectedIndex=1;return}pts=[last()]}paint()};
+$('undo').onclick=()=>{pts.pop();paint()};
+$('clear').onclick=()=>{if(pts.length<2||confirm('清空地图选点？')){pts=[];paint()}};
+$('ask').onclick=()=>{last().h=0;paint()};
+$('back').onclick=()=>Orbit.cancel();
+$('use').onclick=()=>{if(pts.length&&valid())Orbit.apply(pts.map(p=>p.ll.lat.toFixed(6)+', '+p.ll.lng.toFixed(6)+', '+p.h).join('\n'))};
+window.onresize=()=>map.invalidateSize();
+</script></html>
